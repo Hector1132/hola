@@ -1,0 +1,236 @@
+// =========================
+// HYDROSENSE - APP COMPLETA FUNCIONAL
+// =========================
+
+// ===== 1. INSTALAR =====
+// npm init -y
+// npm install express sqlite3 body-parser multer
+
+// ===== 2. BACKEND (server.js) =====
+
+const express = require('express');
+const sqlite3 = require('sqlite3').verbose();
+const bodyParser = require('body-parser');
+const path = require('path');
+const multer = require('multer');
+
+const app = express();
+const PORT = 3000;
+
+// Storage fotos
+const storage = multer.diskStorage({
+  destination: 'uploads/',
+  filename: (req, file, cb) => {
+    cb(null, Date.now() + '-' + file.originalname);
+  }
+});
+
+const upload = multer({ storage });
+
+// DB
+const db = new sqlite3.Database('./database.db');
+
+db.serialize(() => {
+  db.run(`CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT,
+    password TEXT
+  )`);
+
+  db.run(`CREATE TABLE IF NOT EXISTS rain (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    amount REAL
+  )`);
+
+  db.run(`CREATE TABLE IF NOT EXISTS photos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    filename TEXT
+  )`);
+});
+
+app.use(bodyParser.json());
+app.use(express.static('public'));
+app.use('/uploads', express.static('uploads'));
+
+// ===== AUTH =====
+
+app.post('/register', (req, res) => {
+  const { email, password } = req.body;
+  db.run('INSERT INTO users (email, password) VALUES (?, ?)', [email, password]);
+  res.send({ success: true });
+});
+
+app.post('/login', (req, res) => {
+  const { email, password } = req.body;
+  db.get('SELECT * FROM users WHERE email=? AND password=?', [email, password], (err, row) => {
+    res.send({ success: !!row });
+  });
+});
+
+// ===== RAIN =====
+
+app.post('/rain', (req, res) => {
+  const { amount } = req.body;
+  db.run('INSERT INTO rain (amount) VALUES (?)', [amount]);
+  res.send({ ok: true });
+});
+
+app.get('/rain', (req, res) => {
+  db.get('SELECT amount FROM rain ORDER BY id DESC LIMIT 1', (err, row) => {
+    res.send({ amount: row ? row.amount : 0 });
+  });
+});
+
+// ===== ALERT =====
+
+app.get('/alert', (req, res) => {
+  db.get('SELECT amount FROM rain ORDER BY id DESC LIMIT 1', (err, row) => {
+    const amount = row ? row.amount : 0;
+
+    let level = 'verde';
+    if (amount > 20) level = 'amarillo';
+    if (amount > 50) level = 'naranja';
+    if (amount > 80) level = 'roja';
+
+    res.send({ level, amount });
+  });
+});
+
+// ===== UPLOAD FOTO =====
+
+app.post('/upload', upload.single('photo'), (req, res) => {
+  db.run('INSERT INTO photos (filename) VALUES (?)', [req.file.filename]);
+  res.send({ file: req.file.filename });
+});
+
+app.get('/photos', (req, res) => {
+  db.all('SELECT * FROM photos', (err, rows) => {
+    res.send(rows);
+  });
+});
+
+app.listen(PORT, () => console.log(`http://localhost:${PORT}`));
+
+
+// ===== 3. FRONTEND =====
+
+// Crear carpeta /public
+
+// ===== index.html =====
+
+/*
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Hydrosense</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="bg-pink-200 p-6 font-bold">
+
+<h1 class="text-4xl border-4 border-black p-4 bg-yellow-300 shadow-[6px_6px_0_black]">
+  Hydrosense
+</h1>
+
+<div id="alertBox" class="mt-6 p-6 border-4 border-black shadow-[6px_6px_0_black]"></div>
+
+<button onclick="getRain()" class="mt-6 bg-green-400 border-4 border-black px-4 py-2 shadow-[4px_4px_0_black]">
+  Cantidad de agua
+</button>
+
+<p id="rainValue"></p>
+
+<h2 class="mt-6">Subir foto</h2>
+<input type="file" id="file">
+<button onclick="upload()">Subir</button>
+
+<div id="gallery"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
+*/
+
+
+// ===== app.js =====
+
+/*
+async function loadAlert() {
+  const res = await fetch('/alert');
+  const data = await res.json();
+
+  const box = document.getElementById('alertBox');
+  box.innerText = `ALERTA: ${data.level}`;
+
+  let color = 'bg-green-400';
+  if (data.level === 'amarillo') color = 'bg-yellow-300';
+  if (data.level === 'naranja') color = 'bg-orange-400';
+  if (data.level === 'roja') color = 'bg-red-500';
+
+  box.className = `mt-6 p-6 border-4 border-black ${color} shadow-[6px_6px_0_black]`;
+}
+
+async function getRain() {
+  const res = await fetch('/rain');
+  const data = await res.json();
+
+  document.getElementById('rainValue').innerText =
+    `${data.amount} L/m²`;
+}
+
+async function upload() {
+  const file = document.getElementById('file').files[0];
+  const formData = new FormData();
+  formData.append('photo', file);
+
+  await fetch('/upload', {
+    method: 'POST',
+    body: formData
+  });
+
+  loadPhotos();
+}
+
+async function loadPhotos() {
+  const res = await fetch('/photos');
+  const photos = await res.json();
+
+  const gallery = document.getElementById('gallery');
+  gallery.innerHTML = '';
+
+  photos.forEach(p => {
+    const img = document.createElement('img');
+    img.src = '/uploads/' + p.filename;
+    img.className = 'w-32 border-4 border-black m-2';
+    gallery.appendChild(img);
+  });
+}
+
+setInterval(loadAlert, 5000);
+loadAlert();
+loadPhotos();
+*/
+
+
+// ===== 4. PROBAR =====
+
+/*
+1. Crear carpetas:
+   - public
+   - uploads
+
+2. Guardar server.js en raíz
+
+3. node server.js
+
+4. Abrir navegador:
+   http://localhost:3000
+
+5. Simular lluvia:
+
+fetch('http://localhost:3000/rain', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ amount: 70 })
+});
+*/
